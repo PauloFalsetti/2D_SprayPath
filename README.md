@@ -4,6 +4,11 @@ Link para baixar o executável:
 
 https://drive.google.com/file/d/1daao_0ycE_MjBK9q8qfaUmfciIoflVZ6/view?usp=sharing
 
+## Documentação
+
+- 📖 **[Manual do usuário](docs/MANUAL.md)** — passo a passo, referência dos campos, 12 exemplos práticos com figuras, calibração e comparação com medições, perguntas frequentes.
+- 📁 **[examples/](examples)** — parâmetros prontos (`.json`) para carregar em *Arquivo → Carregar parâmetros...*, mais dados de exemplo (`hexagono.csv`, `perfil_linha_teste.csv`, `mapa_medido.csv`). Regenerados por `python tools/make_manual_assets.py`.
+
 ## Versão 15
 
 `SprayCoating_15.py` (ou `python -m spraypath`) abre a nova interface. Pronto para gerar executável (veja abaixo).

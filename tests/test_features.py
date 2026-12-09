@@ -397,5 +397,37 @@ class TestGUI(unittest.TestCase):
             root.destroy()
 
 
+class TestExamplePresets(unittest.TestCase):
+    """Todos os exemplos do manual (examples/*.json) carregam, calculam e passam no preflight."""
+
+    def test_examples_load_and_are_clean(self):
+        import glob
+        import json
+        import tkinter as tk
+        from spraypath.gui import App
+        from spraypath.preflight import ERROR
+        root_dir = os.path.join(os.path.dirname(__file__), "..", "examples")
+        files = sorted(glob.glob(os.path.join(root_dir, "*.json")))
+        self.assertGreaterEqual(len(files), 12)
+        i18n.set_language("pt")
+        root = tk.Tk()
+        try:
+            app = App(root, restore=False)
+            defaults = app.collect_state()
+            for f in files:
+                with self.subTest(os.path.basename(f)):
+                    app.apply_state(defaults, update=False)
+                    data = json.load(open(f, encoding="utf-8"))
+                    app.apply_state(data, update=False)
+                    app.update_preview(quiet=True, sync=True)
+                    r = app.last
+                    self.assertTrue(r, "plano não calculado")
+                    self.assertFalse([c for c in r["checks"] if c[0] == ERROR], r["checks"])
+                    self.assertLess(r["u_area"]["cv"], 0.05)
+        finally:
+            root.destroy()
+            i18n.set_language("en")
+
+
 if __name__ == "__main__":
     unittest.main()
