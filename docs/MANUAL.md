@@ -71,15 +71,43 @@ Requer Python 3.9+ com Tkinter (no Linux: `sudo apt install python3-tk`).
 
 ## 3. Visão geral da interface
 
-A janela tem **painel de parâmetros à esquerda** (rolável, dividido em seções) e **gráficos à direita** (percurso e dose simulada). Abaixo dos parâmetros ficam os dois botões principais:
+A janela tem **painel de parâmetros à esquerda** (rolável) e **quatro abas à direita**. Abaixo dos parâmetros ficam os botões principais:
 
-* **Atualizar gráfico** — recalcula o plano e redesenha. Mensagens de aviso/erro aparecem acima do gráfico.
+* **Atualizar gráfico** — recalcula o plano e redesenha. Mensagens de aviso/erro aparecem na barra inferior.
 * **Gerar G-code** — pede onde salvar e grava o arquivo `.gcode`.
+
+### Configurações simples e avançadas
+No topo do painel, a caixa **Mostrar configurações avançadas** controla o que aparece:
+
+* **Simples (padrão):** perfil de máquina, altura do bico, largura do spray, substrato (forma e dimensões), área de deposição, padrão/direções, retorno centralizado, passo, camadas e velocidade.
+* **Avançadas:** altura de segurança, centro do substrato, grade de amostras, deslocamento da área, ângulos extras, ondulação máxima, entrelaçamento, margens automáticas, compensação por PWM, aceleração, controle do spray, zonas proibidas, mesa e G-code.
+
+Os valores ocultos **continuam valendo** (os padrões, ou o que veio de um arquivo carregado).
+
+### Ajuda em cada parâmetro
+Ao lado de cada parâmetro há um **?** discreto. Clicar nele abre a aba **Ajuda dos parâmetros** já posicionada na explicação daquele item (destacada em amarelo por alguns segundos).
+
+### As quatro abas
+
+| Aba | O que mostra |
+|---|---|
+| **Percurso e altura do bico** | A **mesa inteira** (com suas medidas) em X–Y, com substrato, área de deposição, zonas proibidas e o percurso. Para não poluir, só as **primeiras camadas** são desenhadas (padrão: 2; mude em *Camadas exibidas*). Abaixo, um perfil fino X–Z com a altura do bico, a altura de segurança, o substrato, grampos e o cone do spray. O botão **Animar percurso** mostra a evolução da deposição. |
+| **Mapa de densidade** | Mapa de calor da dose simulada sobre a mesa inteira, com o CV do substrato. Fora da região percorrida a dose é zero. |
+| **Corte do filme** | Topografia prevista do filme (dose relativa, ou espessura em µm se houver calibração) em dois cortes: ao longo de X e ao longo de Y. Escolha a posição dos cortes (em mm; `auto` = centro do substrato). *Ampliar eixo vertical* destaca a ondulação; desligado, mostra a escala completa desde zero. |
+| **Ajuda dos parâmetros** | Explicação de todos os parâmetros, na ordem do painel. |
+
+**Como ler o gráfico do percurso.** Linhas coloridas = direções de zigue-zague; linha tracejada vermelha = contorno do substrato; contorno preto = área de deposição; tracejado roxo = linha de teste/purga; laranja = deslocamento com spray ligado fora da área; cinza pontilhado = deslocamentos com spray desligado.
 
 Menus:
 
 | Menu | Itens |
 |---|---|
+| **Arquivo** | Salvar/Carregar parâmetros, Recentes, Gerar G-code, Analisar arquivo G-code, Sair |
+| **Ferramentas** | Otimizar parâmetros, Animar percurso, Comparar com medição, Calibrar a pegada do spray |
+| **Idioma** | English / Português (reinicia a janela) |
+| **Ajuda** | Sobre o programa |
+
+---|---|
 | **Arquivo** | Salvar/Carregar parâmetros, Recentes, Gerar G-code, Analisar arquivo G-code, Sair |
 | **Ferramentas** | Otimizar parâmetros, Animar percurso, Comparar com medição, Calibrar a pegada do spray |
 | **Idioma** | English / Português (reinicia a janela) |
@@ -107,6 +135,8 @@ Resultado desse exemplo: CV **0,05%**, tempo estimado **1,35 min**, 192 linhas d
 ---
 
 ## 5. Referência dos campos
+
+> Campos marcados como *(avançado)* só aparecem com **Mostrar configurações avançadas**: altura de segurança, centro X/Y do substrato, grade de amostras, deslocamento do centro da área, ângulos extras, ondulação máx., entrelaçamento, margens automáticas, PWM, aceleração, controle do spray, zonas proibidas, mesa e G-code.
 
 ### Perfil de máquina
 Predefinições de mesa, avanços e comandos de spray. Veja a seção 9.

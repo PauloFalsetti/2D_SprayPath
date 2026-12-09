@@ -5,6 +5,7 @@ Executar:  python -m spraypath      ou      python SprayCoating_15.py
 Empacotar: python build_exe.py      (ver README)
 Teste rápido do programa (sem interação): SprayPath --selftest
 """
+import contextlib
 import json
 import os
 import sys
@@ -16,16 +17,16 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolb
 from matplotlib.figure import Figure
 from matplotlib.patches import Ellipse, Polygon, Rectangle
 
-from . import __version__, config, dialogs
+from . import __version__, config, dialogs, helptext
 from .footprint import SprayFootprint
-from .i18n import T, set_language
+from .i18n import T, language, set_language
 from .planner import DIRECTION_ORDER, parse_directions
 from .preflight import ERROR, WARNING, INFO
 from .session import Settings, compute, make_footprint
 from .shapes_io import load_shape
 from .simulate import parse_gcode, deposition_map, uniformity
-from .ui_common import (BG, ERROR as C_ERROR, FONT, MUTED, PANEL, TEXT, WARN, Job, ScrollFrame, ToolTip,
-                        apply_theme)
+from .ui_common import (ACCENT, BG, ERROR as C_ERROR, FONT, FONT_B, MUTED, PANEL, TEXT, WARN, Job, ScrollFrame,
+                        ToolTip, apply_theme)
 
 RESTART = {"flag": False}
 
@@ -91,6 +92,8 @@ class App:
         self._after = None
         self._job = None
         self._pending = None
+        self._sections, self._adv_widgets, self._adv_ctx = [], [], False
+        self.canvases = []
         apply_theme(root)
         try:
             icon = resource_path(os.path.join("assets", "icon.png"))
@@ -178,6 +181,29 @@ class App:
         self.root.destroy()
 
     # ------------------------------------------------------------ construtores de campos
+    @contextlib.contextmanager
+    def advanced(self):
+        """Campos criados dentro deste bloco só aparecem com 'Mostrar configurações avançadas'."""
+        self._adv_ctx = True
+        try:
+            yield
+        finally:
+            self._adv_ctx = False
+
+    def _reg(self, *widgets):
+        if self._adv_ctx:
+            self._adv_widgets.append([w for w in widgets if w is not None])
+
+    def _help_icon(self, parent, key, row):
+        hk = helptext.help_key(key)
+        if not hk:
+            return None
+        lb = tk.Label(parent, text="?", font=FONT_B, fg=ACCENT, bg=BG, cursor="hand2", padx=4)
+        lb.grid(row=row, column=3, sticky="e")
+        lb.bind("<Button-1>", lambda e, k=hk: self.show_help(k))
+        ToolTip(lb, T("Explain this parameter"))
+        return lb
+
     def _row(self, parent, label, key, default, tip=None, unit="", width=11):
         row = parent.grid_size()[1]
         lab = ttk.Label(parent, text=T(label))
@@ -185,11 +211,15 @@ class App:
         var = tk.StringVar(value=default)
         ent = ttk.Entry(parent, textvariable=var, width=width, justify="right")
         ent.grid(row=row, column=1, sticky="e", pady=2)
+        unit_lab = None
         if unit:
-            ttk.Label(parent, text=unit, style="Muted.TLabel").grid(row=row, column=2, sticky="w", padx=(3, 0))
+            unit_lab = ttk.Label(parent, text=unit, style="Muted.TLabel")
+            unit_lab.grid(row=row, column=2, sticky="w", padx=(3, 0))
+        icon = self._help_icon(parent, key, row)
         var.trace_add("write", lambda *_: self.schedule())
         self.vars[key] = var
         self._widgets[key] = (lab, ent)
+        self._reg(lab, ent, unit_lab, icon)
         if tip:
             ToolTip(lab, T(tip))
         return var
@@ -205,28 +235,36 @@ class App:
         cb = ttk.Combobox(parent, textvariable=var, values=[T(l) for l, _ in options], state="readonly", width=26)
         cb.grid(row=row, column=1, columnspan=2, sticky="we", pady=2)
         cb.bind("<<ComboboxSelected>>", lambda e: (self._on_mode_change(), self.schedule(0)))
+        icon = self._help_icon(parent, key, row)
         self.vars[key] = var
         self._widgets[key] = (lab, cb)
+        self._reg(lab, cb, icon)
         if tip:
             ToolTip(lab, T(tip))
         return var
 
     def _check(self, parent, text, key, tip=None):
         var = tk.IntVar(value=int(BOOLS[key]))
+        row = parent.grid_size()[1]
         cb = ttk.Checkbutton(parent, text=T(text), variable=var, command=lambda: self.schedule(0))
-        cb.grid(row=parent.grid_size()[1], column=0, columnspan=3, sticky="w", pady=1)
+        cb.grid(row=row, column=0, columnspan=3, sticky="w", pady=1)
+        icon = self._help_icon(parent, key, row)
         self.bools[key] = var
+        self._reg(cb, icon)
         if tip:
             ToolTip(cb, T(tip))
         return var
 
     def _text(self, parent, label, key, height=3):
         row = parent.grid_size()[1]
-        ttk.Label(parent, text=T(label)).grid(row=row, column=0, columnspan=3, sticky="w")
+        lab = ttk.Label(parent, text=T(label))
+        lab.grid(row=row, column=0, columnspan=3, sticky="w")
+        icon = self._help_icon(parent, key, row)
         t = tk.Text(parent, height=height, width=34, font=FONT, relief="solid", borderwidth=1, wrap="none")
         t.grid(row=row + 1, column=0, columnspan=3, sticky="we", pady=(0, 3))
         t.bind("<KeyRelease>", lambda e: self.schedule())
         self.texts[key] = t
+        self._reg(lab, icon, t)
         return t
 
     def _button(self, parent, text, cmd, style="TButton", **grid):
@@ -234,16 +272,39 @@ class App:
         b.grid(**grid)
         return b
 
-    def _section(self, title):
+    def _section(self, title, adv=False):
         f = ttk.LabelFrame(self.scroll.inner, text=f" {T(title)} ", padding=(8, 4))
-        f.pack(fill="x", padx=8, pady=(6, 2))
         f.columnconfigure(1, weight=1)
+        self._sections.append((f, adv))
         return f
+
+    def _layout_sections(self):
+        for f, _ in self._sections:
+            f.pack_forget()
+        show = bool(self.adv_var.get())
+        for f, adv in self._sections:
+            if show or not adv:
+                f.pack(fill="x", padx=8, pady=(6, 2))
+
+    def toggle_advanced(self):
+        show = bool(self.adv_var.get())
+        for ws in self._adv_widgets:
+            for w in ws:
+                w.grid() if show else w.grid_remove()
+        self._layout_sections()
+        self.adv_note.configure(text="" if show else T("Hidden advanced settings keep their values and are still applied."))
 
     # ------------------------------------------------------------ layout
     def _build_layout(self):
         left = ttk.Frame(self.root)
         left.pack(side="left", fill="y")
+        top = ttk.Frame(left)
+        top.pack(side="top", fill="x", padx=8, pady=(6, 0))
+        self.adv_var = tk.IntVar(value=0)
+        ttk.Checkbutton(top, text=T("Show advanced settings"), variable=self.adv_var,
+                        command=self.toggle_advanced).pack(anchor="w")
+        self.adv_note = ttk.Label(top, text="", style="Muted.TLabel", wraplength=340, justify="left")
+        self.adv_note.pack(anchor="w")
         self.scroll = ScrollFrame(left, width=380)
         self.scroll.pack(side="top", fill="both", expand=True)
 
@@ -255,11 +316,13 @@ class App:
         self.machine_cb.bind("<<ComboboxSelected>>", lambda e: self.pick_machine())
         self._button(f, "Save as...", self.save_machine, row=row, column=2, padx=(4, 0))
         self._button(f, "Delete", self.delete_machine, row=row + 1, column=2, padx=(4, 0))
+        self._help_icon(f, "MACHINE", row)
         self._refresh_machines()
 
         f = self._section("Nozzle")
         self._row(f, "Nozzle height", "Z_HEIGHT", "10", unit="mm")
-        self._row(f, "Safety height", "Z_SAFE", "5", unit="mm")
+        with self.advanced():
+            self._row(f, "Safety height", "Z_SAFE", "5", unit="mm")
 
         f = self._section("Spray footprint")
         self._row(f, "Spray width (90% mass)", "SPRAY_WIDTH", "5", unit="mm")
@@ -274,16 +337,17 @@ class App:
         self._row(f, "Width (x) / Diameter", "SUB_W", "50", unit="mm")
         self._row(f, "Length (y)", "SUB_H", "20", unit="mm")
         self._row(f, "Thickness (z)", "SUB_T", "2", unit="mm")
-        self._row(f, "Centre X", "SUB_CX", "auto", unit="mm",
-                  tip="Position of the substrate centre on the bed. 'auto' = bed centre.")
-        self._row(f, "Centre Y", "SUB_CY", "auto", unit="mm")
         r = f.grid_size()[1]
         self.shape_btn = self._button(f, "Load shape file (DXF/SVG/CSV)", self.load_shape_file, row=r, column=0,
                                       columnspan=3, sticky="we", pady=2)
         self.shape_label = ttk.Label(f, text="", style="Muted.TLabel")
         self.shape_label.grid(row=r + 1, column=0, columnspan=3, sticky="w")
+        with self.advanced():
+            self._row(f, "Centre X", "SUB_CX", "auto", unit="mm",
+                      tip="Position of the substrate centre on the bed. 'auto' = bed centre.")
+            self._row(f, "Centre Y", "SUB_CY", "auto", unit="mm")
 
-        f = self._section("Sample grid")
+        f = self._section("Sample grid", adv=True)
         self._row(f, "Samples in X", "GRID_NX", "1", tip="Several identical samples on the bed, sprayed in one run "
                                                         "(serpentine order). Centred on the substrate position.")
         self._row(f, "Samples in Y", "GRID_NY", "1")
@@ -300,8 +364,9 @@ class App:
         self._row(f, "Offset Y (each side)", "OFF_Y", "0", unit="mm")
         self._row(f, "Area width (x) / Diameter", "AREA_X", "50", unit="mm")
         self._row(f, "Area length (y)", "AREA_Y", "20", unit="mm")
-        self._row(f, "Centre shift X", "AREA_DX", "0", unit="mm")
-        self._row(f, "Centre shift Y", "AREA_DY", "0", unit="mm")
+        with self.advanced():
+            self._row(f, "Centre shift X", "AREA_DX", "0", unit="mm")
+            self._row(f, "Centre shift Y", "AREA_DY", "0", unit="mm")
         self.area_info = ttk.Label(f, text="", style="Muted.TLabel")
         self.area_info.grid(row=f.grid_size()[1], column=0, columnspan=3, sticky="w", pady=(2, 0))
 
@@ -313,23 +378,16 @@ class App:
             row=f.grid_size()[1], column=0, columnspan=3, sticky="w")
         for key in DIRECTION_ORDER:
             self._check(f, DIR_TEXT[key], "DIR_" + key.upper())
-        self._row(f, "Extra angles (°)", "ANGLES", "", unit="",
-                  tip="Any other angle(s), comma separated, e.g. 30, 60, 120. They are added after the "
-                      "selected directions.")
+        with self.advanced():
+            self._row(f, "Extra angles (°)", "ANGLES", "", unit="",
+                      tip="Any other angle(s), comma separated, e.g. 30, 60, 120. They are added after the "
+                          "selected directions.")
         self._check(f, "Centred return (fill between passed lines)", "CENTERED_RETURN",
                     tip="The zigzag goes forward with lines spaced 2×Step; the return pass runs exactly in the "
                         "middle of each pair of lines already sprayed. The final pitch is still Step, but "
                         "neighbouring lines are not sprayed one right after the other, which reduces "
                         "peaks and valleys.")
-        self._check(f, "Interleave layers (offset Δ/m, alternate order)", "INTERLEAVE")
-        self._check(f, "Automatic margins / overrun (uniform edges)", "AUTO_MARGIN")
-        self._check(f, "Compensate acceleration with spray power (PWM)", "FLOW_COMP",
-                    tip="Where the nozzle is still accelerating, braking or turning over the useful area, the "
-                        "spray power is reduced in proportion to the speed (M106 S<pwm>), so the dose per area "
-                        "stays constant. Needs a spray that responds to PWM.")
-        self._row(f, "Minimum PWM", "PWM_MIN", "40", unit="/255")
         self._row(f, "Step", "STEP", "2.25", unit="mm")
-        self._row(f, "Max ripple per layer", "MAX_RIPPLE", "2", unit="%")
         r = f.grid_size()[1]
         self._button(f, "Suggest step from spray", self.suggest_step, row=r, column=0, columnspan=3, sticky="we",
                      pady=2)
@@ -338,25 +396,34 @@ class App:
         self._row(f, "Layers (repetitions)", "ZIGZAGS", "4",
                   tip="Layers cycle through the selected directions in this order.")
         self._row(f, "Velocity", "SPEED", "5000", unit="mm/min")
-        self._row(f, "Printer acceleration", "ACCEL", "500", unit="mm/s²")
+        with self.advanced():
+            self._row(f, "Max ripple per layer", "MAX_RIPPLE", "2", unit="%")
+            self._check(f, "Interleave layers (offset Δ/m, alternate order)", "INTERLEAVE")
+            self._check(f, "Automatic margins / overrun (uniform edges)", "AUTO_MARGIN")
+            self._check(f, "Compensate acceleration with spray power (PWM)", "FLOW_COMP",
+                        tip="Where the nozzle is still accelerating, braking or turning over the useful area, the "
+                            "spray power is reduced in proportion to the speed (M106 S<pwm>), so the dose per "
+                            "area stays constant. Needs a spray that responds to PWM.")
+            self._row(f, "Minimum PWM", "PWM_MIN", "40", unit="/255")
+            self._row(f, "Printer acceleration", "ACCEL", "500", unit="mm/s²")
 
-        f = self._section("Spray control")
+        f = self._section("Spray control", adv=True)
         self._combo(f, "Spray ON/OFF", "SPRAY_MODE")
         self._row(f, "Settle after ON", "SETTLE", "0.5", unit="s")
         self._check(f, "Include test / purge line", "TEST_LINE")
 
-        f = self._section("Keep-out zones")
+        f = self._section("Keep-out zones", adv=True)
         ttk.Label(f, text=T("One per line: rect x0 y0 x1 y1 | circle cx cy d | ellipse cx cy w l. "
                             "Add h=12 for a clamp height."), style="Muted.TLabel", wraplength=330,
                   justify="left").grid(row=0, column=0, columnspan=3, sticky="w")
         self._text(f, "Spray is switched OFF inside these zones:", "ZONES", height=3)
 
-        f = self._section("Bed")
+        f = self._section("Bed", adv=True)
         self._row(f, "Width (x)", "BED_X", "220", unit="mm")
         self._row(f, "Length (y)", "BED_Y", "220", unit="mm")
         self._row(f, "Temperature (0 = off)", "BED_TEMP", "35", unit="°C")
 
-        f = self._section("Machine / G-code")
+        f = self._section("Machine / G-code", adv=True)
         self._row(f, "Z feed rate", "FEED_Z", "600", unit="mm/min")
         self._row(f, "Nozzle offset X", "NOZ_OFF_X", "0", unit="mm",
                   tip="Position of the spray tip relative to the tool reference (the G-code coordinates are "
@@ -367,6 +434,8 @@ class App:
             self._row(f, label, key, STRINGS[key][1], width=16)
         self._text(f, "Extra G-code at start:", "START_GCODE", height=2)
         self._text(f, "Extra G-code at end:", "END_GCODE", height=2)
+
+        self.toggle_advanced()
 
         # botões fixos
         btns = ttk.Frame(left)
@@ -385,7 +454,7 @@ class App:
         self._button(btns, "Analyze G-code file...", self.analyze_gcode, row=3, column=0, columnspan=2, sticky="we",
                      padx=2, pady=2)
 
-        # direita: gráficos
+        # direita: abas de gráficos
         right = ttk.Frame(self.root)
         right.pack(side="right", fill="both", expand=True)
         status_row = ttk.Frame(right)
@@ -395,19 +464,115 @@ class App:
         self.status_lab = ttk.Label(status_row, textvariable=self.status, style="Status.TLabel", anchor="w",
                                     wraplength=1000, justify="left")
         self.status_lab.pack(side="left", fill="x", expand=True)
-        self.fig = Figure(figsize=(12, 8), facecolor=BG)
-        gs = self.fig.add_gridspec(2, 2, left=0.06, right=0.97, top=0.95, bottom=0.07, wspace=0.28, hspace=0.32)
-        self.ax_xy = self.fig.add_subplot(gs[0, 0])
-        self.ax_dose = self.fig.add_subplot(gs[0, 1])
-        self.ax_prof = self.fig.add_subplot(gs[1, 0])
-        self.ax_z = self.fig.add_subplot(gs[1, 1])
-        self.canvas = FigureCanvasTkAgg(self.fig, master=right)
-        tb = NavigationToolbar2Tk(self.canvas, right, pack_toolbar=False)
+        self.tabs = ttk.Notebook(right)
+        self.tabs.pack(side="top", fill="both", expand=True)
+
+        # aba 1: percurso (mesa inteira) + perfil de altura do bico
+        t1 = ttk.Frame(self.tabs)
+        self.tabs.add(t1, text=T("Path and nozzle height"))
+        bar = ttk.Frame(t1)
+        bar.pack(side="top", fill="x", padx=6, pady=(4, 0))
+        ttk.Label(bar, text=T("Layers shown:")).pack(side="left")
+        self.layers_shown = tk.StringVar(value="2")
+        sp = ttk.Spinbox(bar, from_=1, to=99, width=4, textvariable=self.layers_shown, command=self._redraw_path)
+        sp.pack(side="left", padx=4)
+        sp.bind("<Return>", lambda e: self._redraw_path())
+        sp.bind("<FocusOut>", lambda e: self._redraw_path())
+        self.layers_info = ttk.Label(bar, text="", style="Muted.TLabel")
+        self.layers_info.pack(side="left", padx=6)
+        ttk.Button(bar, text=T("Animate path"), command=lambda: dialogs.animate_window(self)).pack(side="right")
+        self.fig_path, self.canvas_path = self._plot_tab(t1)
+        self.ax_xy = self.fig_path.add_axes([0.07, 0.31, 0.9, 0.65])
+        self.ax_side = self.fig_path.add_axes([0.07, 0.08, 0.9, 0.12])
+        self.canvas_path.mpl_connect("resize_event", self._align_side)
+
+        # aba 2: mapa de densidade (mesa inteira)
+        t2 = ttk.Frame(self.tabs)
+        self.tabs.add(t2, text=T("Density map"))
+        self.fig_dose, self.canvas_dose = self._plot_tab(t2)
+        self.ax_dose = self.fig_dose.add_axes([0.07, 0.08, 0.80, 0.86])
+        self.cax = self.ax_dose.inset_axes([1.02, 0.0, 0.03, 1.0])
+
+        # aba 3: perfil de corte (topografia do filme)
+        t3 = ttk.Frame(self.tabs)
+        self.tabs.add(t3, text=T("Film cross-section"))
+        bar = ttk.Frame(t3)
+        bar.pack(side="top", fill="x", padx=6, pady=(4, 0))
+        self.cut_y, self.cut_x = tk.StringVar(value="auto"), tk.StringVar(value="auto")
+        for text, var in (("Cut along X at Y =", self.cut_y), ("Cut along Y at X =", self.cut_x)):
+            ttk.Label(bar, text=T(text)).pack(side="left", padx=(8, 2))
+            e = ttk.Entry(bar, textvariable=var, width=8, justify="right")
+            e.pack(side="left")
+            e.bind("<Return>", lambda ev: self._redraw_cross())
+            e.bind("<FocusOut>", lambda ev: self._redraw_cross())
+            ttk.Label(bar, text=T("mm"), style="Muted.TLabel").pack(side="left", padx=(2, 0))
+        ttk.Label(bar, text=T("('auto' = substrate centre)"), style="Muted.TLabel").pack(side="left", padx=10)
+        self.cut_zoom = tk.IntVar(value=1)
+        ttk.Checkbutton(bar, text=T("Zoom vertical axis (show ripple)"), variable=self.cut_zoom,
+                        command=self._redraw_cross).pack(side="right", padx=6)
+        self.fig_cut, self.canvas_cut = self._plot_tab(t3)
+        self.ax_cx = self.fig_cut.add_subplot(2, 1, 1)
+        self.ax_cy = self.fig_cut.add_subplot(2, 1, 2)
+        self.fig_cut.subplots_adjust(left=0.08, right=0.97, top=0.93, bottom=0.09, hspace=0.38)
+
+        # aba 4: explicação dos parâmetros
+        self.help_tab = ttk.Frame(self.tabs)
+        self.tabs.add(self.help_tab, text=T("Parameter help"))
+        self._build_help(self.help_tab)
+
+    def _plot_tab(self, parent):
+        fig = Figure(figsize=(10, 7), facecolor=BG)
+        canvas = FigureCanvasTkAgg(fig, master=parent)
+        tb = NavigationToolbar2Tk(canvas, parent, pack_toolbar=False)
         tb.update()
         tb.pack(side="bottom", fill="x")
-        self.canvas.get_tk_widget().pack(side="top", fill="both", expand=True)
-        self.cax = self.ax_dose.inset_axes([1.02, 0.0, 0.035, 1.0])
-        self._cbar = None
+        canvas.get_tk_widget().pack(side="top", fill="both", expand=True)
+        self.canvases.append(canvas)
+        return fig, canvas
+
+    def _redraw(self):
+        for c in self.canvases:
+            c.draw_idle()
+
+    # ------------------------------------------------------------ aba de ajuda
+    def _build_help(self, parent):
+        idx = 0 if language() == "en" else 1
+        frame = ttk.Frame(parent)
+        frame.pack(fill="both", expand=True)
+        bar = ttk.Scrollbar(frame, orient="vertical")
+        txt = tk.Text(frame, wrap="word", font=FONT, bg=PANEL, relief="flat", padx=14, pady=10, cursor="arrow",
+                      yscrollcommand=bar.set, spacing3=2)
+        bar.configure(command=txt.yview)
+        bar.pack(side="right", fill="y")
+        txt.pack(side="left", fill="both", expand=True)
+        txt.tag_configure("sec", font=FONT_B, foreground=ACCENT, spacing1=14, spacing3=4, underline=True)
+        txt.tag_configure("title", font=FONT_B, spacing1=8)
+        txt.tag_configure("hl", background="#fef3c7")
+        txt.tag_configure("hint", foreground=MUTED)
+        txt.insert("end", T("Click the “?” next to a parameter to jump to its explanation here.") + "\n", "hint")
+        for sec, entries in helptext.SECTIONS:
+            txt.insert("end", sec[idx] + "\n", "sec")
+            for key, en, pt in entries:
+                title, body = (en, pt)[idx]
+                txt.mark_set(f"h0_{key}", "end-1c")
+                txt.mark_gravity(f"h0_{key}", "left")
+                txt.insert("end", title + "\n", "title")
+                txt.insert("end", body + "\n")
+                txt.mark_set(f"h1_{key}", "end-1c")
+                txt.mark_gravity(f"h1_{key}", "left")
+        txt.configure(state="disabled")
+        self._help_text = txt
+        self._help_after = None
+
+    def show_help(self, key):
+        txt = self._help_text
+        self.tabs.select(self.help_tab)
+        txt.tag_remove("hl", "1.0", "end")
+        txt.yview(f"h0_{key}")
+        txt.tag_add("hl", f"h0_{key}", f"h1_{key}")
+        if self._help_after:
+            self.root.after_cancel(self._help_after)
+        self._help_after = self.root.after(3000, lambda: txt.tag_remove("hl", "1.0", "end"))
 
     # ------------------------------------------------------------ estado dos campos
     def val(self, key):
@@ -558,12 +723,12 @@ class App:
         self.area_info.configure(text=f"→ {T('area')}: {area.width:g} × {area.length:g} mm"
                                       f"{' (' + T(area.kind) + ')' if area.kind != 'rect' else ''}{extra}")
         self._draw_path(r)
+        self._draw_side(r)
         self._draw_dose(dm, r["subs"], r["areas"], fp, r["u_sub"], r["u_area"],
                         f"{T('Simulated deposition')} ({T('ripple/layer')} {r['ripple_layer'] * 100:.1f}%)",
                         n=len(r["areas"]))
-        self._draw_profiles(dm, r["sub"], r["areas"][0] if r["areas"] else None)
-        self._draw_side(r["sub"], fp, s)
-        self.canvas.draw_idle()
+        self._draw_cross(dm, r["sub"], r["areas"][0] if r["areas"] else None, fp, r["u_area"])
+        self._redraw()
         msgs = [(ERROR, "✖ " + T(m)) for l, m in r["checks"] if l == ERROR]
         msgs += [(WARNING, "⚠ " + T(m)) for l, m in r["checks"] if l == WARNING]
         msgs += [(WARNING, "⚠ " + T(w)) for w in plan.warnings]
@@ -598,15 +763,56 @@ class App:
             return DIR_COLORS["h"]
         return EXTRA_COLORS[sum(map(ord, tok)) % len(EXTRA_COLORS)]
 
+    def _bed_size(self, dm=None):
+        try:
+            return self._num("BED_X"), self._num("BED_Y")
+        except ValueError:
+            if dm is not None:
+                return float(dm.x[-1]), float(dm.y[-1])
+            return 220.0, 220.0
+
+    def _n_layers_shown(self):
+        try:
+            return max(1, int(float(self.layers_shown.get().replace(",", "."))))
+        except ValueError:
+            return 2
+
+    def _redraw_path(self):
+        if self.last:
+            self._draw_path(self.last)
+            self._draw_side(self.last)
+            self.canvas_path.draw_idle()
+
+    def _redraw_cross(self):
+        if getattr(self, "_cross", None):
+            self._draw_cross(*self._cross)
+            self.canvas_cut.draw_idle()
+
+    def _align_side(self, event=None):
+        """Mantém o perfil de altura alinhado (mesma largura) com o gráfico x-y, que tem proporção 1:1."""
+        try:
+            self.ax_xy.apply_aspect()
+            p = self.ax_xy.get_position()
+            q = self.ax_side.get_position()
+            self.ax_side.set_position([p.x0, q.y0, p.width, q.height])
+        except Exception:
+            pass
+
     def _draw_path(self, r):
         plan, s = r["plan"], r["settings"]
         ax = self.ax_xy
         ax.clear()
         self._style_axes(ax)
+        n_total = len(plan.layer_info)
+        n_show = min(self._n_layers_shown(), n_total)
+        self.layers_info.configure(text=T("showing layers 1–%d of %d") % (n_show, n_total)
+                                   if n_show < n_total else T("showing all %d layers") % n_total)
+        ax.add_patch(Rectangle((0, 0), s.bed_x, s.bed_y, fill=False, ec="#374151", lw=1.6,
+                               label=f"{T('Bed')} {s.bed_x:g} × {s.bed_y:g} mm"))
         for i, (sub, area) in enumerate(zip(r["subs"], r["areas"])):
-            ax.add_patch(self.patch(sub, lw=2.5, ec="red", ls="--",
+            ax.add_patch(self.patch(sub, lw=2.2, ec="red", ls="--",
                                     label=T("Substrate boundaries") if i == 0 else None))
-            ax.add_patch(self.patch(area, lw=1.4, ec="black", label=T("Deposition area") if i == 0 else None))
+            ax.add_patch(self.patch(area, lw=1.2, ec="black", label=T("Deposition area") if i == 0 else None))
         for k, (z, _) in enumerate(s.zones()):
             ax.add_patch(self.patch(z, lw=1.2, ec="#6b7280", ls="-.", hatch="//",
                                     label=T("Keep-out zone") if k == 0 else None))
@@ -618,6 +824,8 @@ class App:
             g[1].extend([seg.y0, seg.y1, None])
 
         for sg in plan.segments:
+            if sg.layer >= n_show:
+                continue
             if sg.kind == "pass":
                 o = plan.layer_info[sg.layer]["orientation"]
                 if o in DIR_SHORT:
@@ -635,16 +843,10 @@ class App:
                 put("off", sg, color="gray", lw=0.8, ls=":", label=T("Travel (spray OFF)"))
         for gx, gy, style in groups.values():
             ax.plot(gx, gy, **style)
-        bx0, by0, bx1, by1 = plan.bbox
-        sx0 = min(sub.bbox[0] for sub in r["subs"])
-        sy0 = min(sub.bbox[1] for sub in r["subs"])
-        sx1 = max(sub.bbox[2] for sub in r["subs"])
-        sy1 = max(sub.bbox[3] for sub in r["subs"])
-        pad = 15
-        ax.set_xlim(max(0, min(bx0, sx0) - pad), min(s.bed_x, max(bx1, sx1) + pad))
-        ax.set_ylim(max(0, min(by0, sy0) - pad - (15 if plan.params.test_line else 0)),
-                    min(s.bed_y, max(by1, sy1) + pad))
-        ax.set_title(T("Spray movement - plane x-y"), fontsize=10, fontweight="bold")
+        padx, pady = 0.02 * s.bed_x, 0.02 * s.bed_y
+        ax.set_xlim(-padx, s.bed_x + padx)
+        ax.set_ylim(-pady, s.bed_y + pady)
+        ax.set_title(T("Spray movement - plane x-y (whole bed)"), fontsize=10, fontweight="bold")
         ax.set_xlabel("X (mm)", fontsize=8)
         ax.set_ylabel("Y (mm)", fontsize=8)
         ax.set_aspect("equal", adjustable="box")
@@ -654,28 +856,71 @@ class App:
                             f"{T('overrun')} {plan.params.overrun:.1f} mm",
                 transform=ax.transAxes, ha="right", va="bottom", fontsize=7.5,
                 bbox=dict(facecolor="white", alpha=0.8, edgecolor="#cbd5e1"))
+        self._align_side()
+
+    def _draw_side(self, r):
+        """Perfil de altura do bico (plano x-z) ao longo da mesa, fino, alinhado ao gráfico x-y."""
+        s, fp, subs = r["settings"], r["fp"], r["subs"]
+        ax = self.ax_side
+        ax.clear()
+        self._style_axes(ax)
+        ax.hlines(0, 0, s.bed_x, colors="#374151", linewidth=2.5)
+        for i, sub in enumerate(subs):
+            x0, _, x1, _ = sub.bbox
+            ax.add_patch(Rectangle((x0, 0), x1 - x0, s.sub_t, fc="gray", ec="black", alpha=0.6,
+                                   label=T("Substrate thickness") if i == 0 else None))
+        for k, (z, h) in enumerate(s.zones()):
+            if h:
+                x0, _, x1, _ = z.bbox
+                ax.add_patch(Rectangle((x0, 0), x1 - x0, h, fc="#9ca3af", ec="#6b7280", hatch="//", alpha=0.6,
+                                       label=T("Keep-out zone") if k == 0 else None))
+        zt = s.z_height
+        ax.hlines(zt, 0, s.bed_x, colors="purple", linestyles="--", linewidth=1.5,
+                  label=f"{T('Nozzle height')} Z = {s.z_height:g} mm")
+        ax.hlines(s.z_safe, 0, s.bed_x, colors="brown", linestyles=":", linewidth=1.5,
+                  label=f"{T('Safe height')} = {s.z_safe:g} mm")
+        size = max(2.0, s.bed_x / 70)
+        bx = subs[0].cx if subs else s.bed_x / 2
+        ax.add_patch(Polygon([[bx - size, zt + size * 1.4], [bx + size, zt + size * 1.4], [bx, zt]], closed=True,
+                             color="purple", label=T("Nozzle")))
+        ax.add_patch(Polygon([[bx - fp.r90, s.sub_t], [bx + fp.r90, s.sub_t], [bx, zt]], closed=True,
+                             facecolor="lightblue", edgecolor="blue", alpha=0.4,
+                             label=f"{T('Spray')} (90% {T('mass')}, Ø {2 * fp.r90:.1f} mm)"))
+        ax.set_xlim(self.ax_xy.get_xlim())
+        ax.set_ylim(-1, zt + size * 1.4 + max(2.0, 0.15 * zt))
+        ax.set_xlabel("X (mm)", fontsize=8)
+        ax.set_ylabel("Z (mm)", fontsize=8)
+        ax.set_title(T("Nozzle height profile - plane x-z"), fontsize=9, fontweight="bold")
+        ax.legend(loc="upper right", fontsize=6.5, ncol=2, framealpha=0.85)
 
     def _draw_dose(self, dm, subs, areas, fp, u_sub, u_area, title, n=1):
         ax = self.ax_dose
         ax.clear()
-        self._style_axes(ax)
-        ext = [dm.x[0] - dm.dx / 2, dm.x[-1] + dm.dx / 2, dm.y[0] - dm.dx / 2, dm.y[-1] + dm.dx / 2]
+        ax.grid(False)
         ref = dm.roi_region((areas or subs)[0])
         vmax = max(float(np.percentile(ref, 99.5)) * 1.15, 1e-12) if ref.size else None
-        im = ax.imshow(dm.D, origin="lower", extent=ext, cmap="viridis", vmin=0, vmax=vmax, interpolation="nearest")
+        cmap = "viridis"
+        import matplotlib
+        ax.set_facecolor(matplotlib.colormaps[cmap](0.0))            # fora do mapa = dose zero
+        ext = [dm.x[0] - dm.dx / 2, dm.x[-1] + dm.dx / 2, dm.y[0] - dm.dx / 2, dm.y[-1] + dm.dx / 2]
+        im = ax.imshow(dm.D, origin="lower", extent=ext, cmap=cmap, vmin=0, vmax=vmax, interpolation="nearest")
+        bx, by = self._bed_size(dm)
+        ax.add_patch(Rectangle((0, 0), bx, by, fill=False, ec="white", lw=1.4, alpha=0.9))
         for sub in subs:
-            ax.add_patch(self.patch(sub, lw=2, ec="red", ls="--"))
+            ax.add_patch(self.patch(sub, lw=1.6, ec="red", ls="--"))
         for a in areas or []:
-            ax.add_patch(self.patch(a, lw=1.2, ec="white"))
+            ax.add_patch(self.patch(a, lw=1.0, ec="white"))
+        ax.set_xlim(-0.02 * bx, 1.02 * bx)
+        ax.set_ylim(-0.02 * by, 1.02 * by)
         self.cax.clear()
-        self._cbar = self.fig.colorbar(im, cax=self.cax)
+        self._cbar = self.fig_dose.colorbar(im, cax=self.cax)
         self._cbar.set_label(f"{T('dose')} [{fp.unit}]", fontsize=8)
         self._cbar.ax.tick_params(labelsize=7)
         ax.set_title(title, fontsize=10, fontweight="bold")
         ax.set_xlabel("X (mm)", fontsize=8)
         ax.set_ylabel("Y (mm)", fontsize=8)
+        ax.tick_params(labelsize=8)
         ax.set_aspect("equal", adjustable="box")
-        ax.grid(False)
         worst = f" ({T('worst of')} {n})" if n > 1 else ""
         txt = (f"{T('Substrate')}{worst}: CV = {u_sub['cv'] * 100:.2f}%  "
                f"(min/mean {u_sub['min_rel']:.3f}, max/mean {u_sub['max_rel']:.3f})\n"
@@ -683,50 +928,67 @@ class App:
         th = fp.thickness_um(u_sub["mean"])
         if th is not None:
             txt += f"  (≈ {th:.2f} µm)"
-        ax.text(0.02, 0.98, txt, transform=ax.transAxes, va="top", ha="left", fontsize=7.5,
+        ax.text(0.01, 0.99, txt, transform=ax.transAxes, va="top", ha="left", fontsize=7.5,
                 bbox=dict(facecolor="white", alpha=0.85, edgecolor="#cbd5e1"))
 
-    def _draw_profiles(self, dm, sub, area):
-        ax = self.ax_prof
-        ax.clear()
-        self._style_axes(ax)
+    @staticmethod
+    def _cut_value(var, default):
+        txt = var.get().strip().lower().replace(",", ".")
+        if txt in ("", "auto"):
+            return default
+        try:
+            return float(txt)
+        except ValueError:
+            return default
+
+    def _draw_cross(self, dm, sub, area, fp, u=None):
+        """Topografia prevista do filme (dose depositada) ao longo de dois cortes que passam pelo substrato."""
+        self._cross = (dm, sub, area, fp, u)
         ref = dm.roi_region(area if area is not None else sub)
         m = float(ref.mean()) if ref.size and ref.mean() > 0 else 1.0
-        x, px = dm.profile("x", sub.cy)
-        y, py = dm.profile("y", sub.cx)
-        ax.plot(x - sub.cx, px / m, color="tab:blue", lw=1.3, label=T("along X (y = centre)"))
-        ax.plot(y - sub.cy, py / m, color="tab:green", lw=1.3, label=T("along Y (x = centre)"))
-        for e in (-sub.hx, sub.hx, -sub.hy, sub.hy):
-            ax.axvline(e, color="red", ls="--", lw=0.8)
-        ax.axhspan(0.98, 1.02, color="gray", alpha=0.15, label="±2%")
-        ax.set_ylim(0, max(1.3, float(min(np.nanmax(px / m), np.nanmax(py / m), 3)) * 1.05))
-        ax.set_xlabel(T("distance from substrate centre (mm)"), fontsize=8)
-        ax.set_ylabel(T("dose / mean"), fontsize=8)
-        ax.set_title(T("Dose profiles"), fontsize=10, fontweight="bold")
-        ax.legend(loc="lower center", fontsize=7)
-
-    def _draw_side(self, sub, fp, s):
-        ax = self.ax_z
-        ax.clear()
-        self._style_axes(ax)
-        w = sub.width
-        thick = s.sub_t if s.sub_t <= s.z_height else max(s.z_height - 1, 0.1)
-        ax.add_patch(Rectangle((0, 0), w, thick, lw=2, ec="black", fc="gray", alpha=0.5,
-                               label=T("Substrate thickness")))
-        bx, size = w / 2, 5
-        ax.add_patch(Polygon([[bx - size, s.z_height + size], [bx + size, s.z_height + size], [bx, s.z_height]],
-                             closed=True, color="purple", label=T("Nozzle")))
-        r90 = fp.r90
-        ax.add_patch(Polygon([[bx - r90, 0], [bx + r90, 0], [bx, s.z_height]], closed=True, facecolor="lightblue",
-                             edgecolor="blue", linewidth=2, alpha=0.3,
-                             label=f"{T('Spray')} (90% {T('mass')}, Ø {2 * r90:.1f} mm)"))
-        ax.hlines(s.z_safe, 0, w, colors="brown", linestyles="--", linewidth=2, label=T("Safe height"))
-        ax.set_xlim(0, w)
-        ax.set_ylim(0, s.z_height + 10)
-        ax.set_xlabel("X (mm)", fontsize=8)
-        ax.set_ylabel("Z (mm)", fontsize=8)
-        ax.set_title(T("Side view - plane x-z"), fontsize=10, fontweight="bold")
-        ax.legend(loc="upper right", fontsize=7)
+        th = fp.thickness_um(m)
+        scale, ylab = (th / m, T("film thickness (µm)")) if th is not None else (1.0 / m, T("dose / mean dose"))
+        mean_v = m * scale
+        y_cut = self._cut_value(self.cut_y, sub.cy)
+        x_cut = self._cut_value(self.cut_x, sub.cx)
+        reach = max(sub.width, sub.length) / 2 + 12 + 3 * fp.sigma_eff
+        for ax, axis, at, c0, label in ((self.ax_cx, "x", y_cut, sub.cx, f"X  (Y = {y_cut:.1f} mm)"),
+                                        (self.ax_cy, "y", x_cut, sub.cy, f"Y  (X = {x_cut:.1f} mm)")):
+            ax.clear()
+            self._style_axes(ax)
+            pos, val = dm.profile(axis, at)
+            v = val * scale
+            sel = np.abs(pos - c0) <= reach
+            pos, v = pos[sel], v[sel]
+            if pos.size == 0:
+                continue
+            ax.fill_between(pos, -1e9, v, color="#60a5fa", alpha=0.45, label=T("film (predicted)"))
+            ax.plot(pos, v, color="tab:blue", lw=1.4)
+            ax.axhline(mean_v, color="#374151", lw=1, ls="--", label=f"{T('mean')} = {mean_v:.4g}")
+            ax.axhspan(mean_v * 0.98, mean_v * 1.02, color="gray", alpha=0.18, label="±2%")
+            if axis == "x":
+                inside = np.array([sub.contains(px, at) for px in pos])
+            else:
+                inside = np.array([sub.contains(at, py) for py in pos])
+            if inside.any():
+                lo, hi = pos[inside].min(), pos[inside].max()
+                ax.axvline(lo, color="red", ls="--", lw=1)
+                ax.axvline(hi, color="red", ls="--", lw=1, label=T("substrate edges"))
+                vin = v[inside]
+                cv = float(vin.std() / vin.mean() * 100) if vin.mean() > 0 else 0.0
+                ax.text(0.01, 0.97, f"{T('on the substrate')}: min {vin.min():.4g} · max {vin.max():.4g} · "
+                                    f"CV {cv:.2f}%", transform=ax.transAxes, va="top", fontsize=7.5,
+                        bbox=dict(facecolor="white", alpha=0.85, edgecolor="#cbd5e1"))
+            if self.cut_zoom.get():
+                half = max(0.04, 3.0 * (cv / 100 if inside.any() else 0.02)) * mean_v
+                ax.set_ylim(max(0.0, mean_v - half), mean_v + half)
+            else:
+                ax.set_ylim(0, max(float(v.max()), mean_v * 1.3) * 1.12)
+            ax.set_xlim(pos[0], pos[-1])
+            ax.set_xlabel(f"{T('position along')} {label} [mm]", fontsize=8)
+            ax.set_ylabel(ylab, fontsize=8)
+            ax.legend(loc="lower right", fontsize=7, ncol=2)
+        self.ax_cx.set_title(T("Film topography - cross-sections"), fontsize=10, fontweight="bold")
 
     # ------------------------------------------------------------ ações
     def suggest_step(self):
@@ -895,8 +1157,9 @@ class App:
             messagebox.showerror(T("Error"), f"{T('Simulation failed')}:\n{exc}")
             return
         self._draw_dose(dm, [sub], [], fp, u, u, f"{T('Deposition')} - {os.path.basename(path)}")
-        self._draw_profiles(dm, sub, None)
-        self.canvas.draw_idle()
+        self._draw_cross(dm, sub, None, fp, u)
+        self._redraw()
+        self.tabs.select(1)
 
     # ------------------------------------------------------------ presets
     def collect_state(self):
@@ -1014,7 +1277,7 @@ def run_selftest(out_path=None):
             r = app.last
             cv = r["u_area"]["cv"]
             root.update()
-            app.canvas.draw()
+            [c.draw() for c in app.canvases]
             log.append(f"case {i}: CV = {cv:.4f}, lines = {len(r['gcode'])}")
             if not cv < 0.15:
                 raise AssertionError(f"case {i}: CV too high ({cv})")

@@ -9,6 +9,14 @@ https://drive.google.com/file/d/1daao_0ycE_MjBK9q8qfaUmfciIoflVZ6/view?usp=shari
 - 📖 **[Manual do usuário](docs/MANUAL.md)** — passo a passo, referência dos campos, 12 exemplos práticos com figuras, calibração e comparação com medições, perguntas frequentes.
 - 📁 **[examples/](examples)** — parâmetros prontos (`.json`) para carregar em *Arquivo → Carregar parâmetros...*, mais dados de exemplo (`hexagono.csv`, `perfil_linha_teste.csv`, `mapa_medido.csv`). Regenerados por `python tools/make_manual_assets.py`.
 
+## Interface em abas
+
+- **Percurso e altura do bico**: mesa inteira, só as primeiras camadas (configurável) e perfil X–Z do bico; animação.
+- **Mapa de densidade**: mapa de calor da dose na mesa inteira.
+- **Corte do filme**: topografia prevista do filme em cortes ao longo de X e Y.
+- **Ajuda dos parâmetros**: cada campo tem um **?** que leva direto à sua explicação.
+- Configurações **simples** por padrão; **avançadas** com a caixa *Mostrar configurações avançadas*.
+
 ## Instaladores
 
 | Sistema | Arquivo | Como instalar |

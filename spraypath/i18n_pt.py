@@ -297,6 +297,36 @@ PT = {
     # --- mensagens do núcleo (já em português) permanecem iguais em português ---
 }
 
+PT.update({
+    "Explain this parameter": "Explicar este parâmetro",
+    "mm": "mm",
+    "Zoom vertical axis (show ripple)": "Ampliar eixo vertical (mostrar ondulação)",
+    "Hidden advanced settings keep their values and are still applied.":
+        "As configurações avançadas ocultas mantêm seus valores e continuam valendo.",
+    "Show advanced settings": "Mostrar configurações avançadas",
+    "Path and nozzle height": "Percurso e altura do bico",
+    "Layers shown:": "Camadas exibidas:",
+    "Density map": "Mapa de densidade",
+    "Film cross-section": "Corte do filme",
+    "Cut along X at Y =": "Corte ao longo de X em Y =",
+    "Cut along Y at X =": "Corte ao longo de Y em X =",
+    "('auto' = substrate centre)": "('auto' = centro do substrato)",
+    "Parameter help": "Ajuda dos parâmetros",
+    "Click the “?” next to a parameter to jump to its explanation here.":
+        "Clique no “?” ao lado de um parâmetro para ir direto à explicação aqui.",
+    "showing layers 1–%d of %d": "mostrando as camadas 1–%d de %d",
+    "showing all %d layers": "mostrando todas as %d camadas",
+    "Spray movement - plane x-y (whole bed)": "Movimento do spray - plano x-y (mesa inteira)",
+    "Nozzle height profile - plane x-z": "Perfil de altura do bico - plano x-z",
+    "film thickness (µm)": "espessura do filme (µm)",
+    "dose / mean dose": "dose / dose média",
+    "film (predicted)": "filme (previsto)",
+    "substrate edges": "bordas do substrato",
+    "on the substrate": "sobre o substrato",
+    "position along": "posição ao longo de",
+    "Film topography - cross-sections": "Topografia do filme - cortes",
+})
+
 PT_RE = [
     (re.compile(r"(\d+) move\(s\) leave the machine travel range \(0–(\S+) × 0–(\S+) mm\) after the nozzle offset\. "
                 r"Move the substrate or reduce the area\."),
