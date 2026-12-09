@@ -17,6 +17,9 @@ import warnings
 
 import numpy as np
 
+# numpy < 2.0 não tem np.trapezoid (só np.trapz); numpy >= 2.0 removeu np.trapz
+_trapz = getattr(np, "trapezoid", None) or np.trapz
+
 # Para uma gaussiana 2D, 90 % da massa fica dentro de r90 = σ·sqrt(2·ln 10)
 R90_PER_SIGMA = math.sqrt(2.0 * math.log(10.0))
 
@@ -106,7 +109,7 @@ class SprayFootprint:
     # ---------------- grandezas derivadas ----------------
     @property
     def Q(self):
-        return float(np.trapezoid(2.0 * math.pi * self.r * self.phi, self.r))
+        return float(_trapz(2.0 * math.pi * self.r * self.phi, self.r))
 
     def _cum_mass(self):
         m = np.concatenate([[0.0], np.cumsum(
@@ -124,7 +127,7 @@ class SprayFootprint:
     @property
     def sigma_eff(self):
         """σ equivalente pelo 2º momento radial: <r²> = 2σ²."""
-        m2 = np.trapezoid(2.0 * math.pi * self.r ** 3 * self.phi, self.r)
+        m2 = _trapz(2.0 * math.pi * self.r ** 3 * self.phi, self.r)
         return float(math.sqrt(m2 / (2.0 * self.Q)))
 
     @property
@@ -152,7 +155,7 @@ class SprayFootprint:
         rho = np.atleast_1d(np.abs(np.asarray(rho, float)))
         y = np.linspace(0.0, self.r_max, 600)
         vals = self.value(np.hypot(rho[:, None], y[None, :]))
-        return 2.0 * np.trapezoid(vals, y, axis=1)
+        return 2.0 * _trapz(vals, y, axis=1)
 
     # ---------------- planejamento ----------------
     def ripple(self, pitch):
