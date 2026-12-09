@@ -109,7 +109,9 @@ jobs:
         run: |
           mkdir release
           tar -czf release/SprayPath-linux.tar.gz -C dist SprayPath
-          (cd release && sha256sum SprayPath-linux.tar.gz > SHA256SUMS-linux.txt)
+          python tools/build_deb.py
+          cp dist/spraypath_*_amd64.deb release/
+          (cd release && sha256sum SprayPath-linux.tar.gz spraypath_*.deb > SHA256SUMS-linux.txt)
       - name: Package (macOS)
         if: runner.os == 'macOS'
         run: |

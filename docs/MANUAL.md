@@ -50,7 +50,8 @@ Baixe o arquivo da sua plataforma na página **Releases** do repositório:
 | Sistema | Arquivo |
 |---|---|
 | Windows | `SprayPath-Setup-windows.exe` (instalador) ou `SprayPath-windows.exe` (portátil) |
-| Linux | `SprayPath-linux.tar.gz` (extraia e execute `./SprayPath`) |
+| Linux (Debian/Ubuntu) | `spraypath_15.0_amd64.deb` — `sudo apt install ./spraypath_15.0_amd64.deb`; aparece no menu de aplicativos e no terminal como `spraypath` |
+| Linux (outras distros) | `SprayPath-linux.tar.gz` (extraia e execute `./SprayPath`) |
 | macOS | `SprayPath-macos.zip` (contém `SprayPath.app`) |
 
 Cada plataforma acompanha um `SHA256SUMS-*.txt` para conferir a integridade do download.

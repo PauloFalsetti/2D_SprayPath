@@ -9,6 +9,15 @@ https://drive.google.com/file/d/1daao_0ycE_MjBK9q8qfaUmfciIoflVZ6/view?usp=shari
 - 📖 **[Manual do usuário](docs/MANUAL.md)** — passo a passo, referência dos campos, 12 exemplos práticos com figuras, calibração e comparação com medições, perguntas frequentes.
 - 📁 **[examples/](examples)** — parâmetros prontos (`.json`) para carregar em *Arquivo → Carregar parâmetros...*, mais dados de exemplo (`hexagono.csv`, `perfil_linha_teste.csv`, `mapa_medido.csv`). Regenerados por `python tools/make_manual_assets.py`.
 
+## Instaladores
+
+| Sistema | Arquivo | Como instalar |
+|---|---|---|
+| Windows | `SprayPath-Setup-windows.exe` | Execute o instalador (não precisa de administrador; atalho opcional na área de trabalho). |
+| Debian/Ubuntu | `spraypath_<versão>_amd64.deb` | `sudo apt install ./spraypath_<versão>_amd64.deb` |
+
+Gerados automaticamente pelo GitHub Actions (aba *Actions* → artefatos, ou *Releases* nas tags). Localmente: `python build_exe.py` e depois `python tools/build_deb.py` (Linux) ou `iscc installer\SprayPath.iss` (Windows, com Inno Setup).
+
 ## Versão 15
 
 `SprayCoating_15.py` (ou `python -m spraypath`) abre a nova interface. Pronto para gerar executável (veja abaixo).
